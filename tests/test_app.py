@@ -57,7 +57,7 @@ def server():
 def test_version_tanpa_database(server):
     status, body = call(server, "GET", "/version")
     assert status == 200
-    assert body == {"version": "9.9.9", "commit": "testcommit"}
+    assert body == {"version": "0.0.0-sengaja-gagal", "commit": "testcommit"}
 
 
 @pytest.mark.skipif(not DB, reason="DATABASE_URL tidak diset")
