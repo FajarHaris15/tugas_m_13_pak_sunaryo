@@ -1,0 +1,30 @@
+# Demonstrasi PV/PVC dari materi (bagian 2): Pod pemeriksa storage.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-nilai
+  namespace: kelas-devops
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: storage-check
+  namespace: kelas-devops
+spec:
+  containers:
+    - name: checker
+      image: busybox:1.37
+      command: ["sh", "-c", "sleep 3600"]
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: data-nilai

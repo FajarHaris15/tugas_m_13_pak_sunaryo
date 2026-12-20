@@ -1,0 +1,88 @@
+# Pipeline CI/CD API Nilai (contoh latihan, mengikuti contoh GitHub Actions di materi)
+name: CI/CD API Nilai
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: nilai
+          POSTGRES_USER: app
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U app -d nilai"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      LOCAL_IMAGE: api-nilai:${{ github.sha }}
+      DATABASE_URL: postgresql://app:ci-only-password@localhost:5432/nilai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Unit test
+        working-directory: apinilai
+        run: |
+          pip install -r requirements-dev.txt
+          pytest
+      - name: Build image
+        working-directory: apinilai
+        run: podman build --build-arg APP_VERSION=${{ github.sha }} --build-arg GIT_COMMIT=${{ github.sha }} -t $LOCAL_IMAGE .
+      - name: Smoke test
+        run: |
+          podman run -d --name smoke --network host -e DATABASE_URL=$DATABASE_URL -e STARTUP_DELAY_SECONDS=1 $LOCAL_IMAGE
+          for i in $(seq 1 30); do
+            curl -fs http://localhost:8080/health && break
+            sleep 2
+          done
+          curl -f http://localhost:8080/health
+          curl -f http://localhost:8080/version
+          podman rm -f smoke
+      - name: Simpan image
+        run: podman save -o image.tar $LOCAL_IMAGE
+      - name: Scan Trivy
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          input: image.tar
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+      - name: Unggah artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: image.tar
+
+  delivery:
+    needs: ci
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      LOCAL_IMAGE: api-nilai:${{ github.sha }}
+      REMOTE_IMAGE: docker.io/${{ secrets.DOCKERHUB_USER }}/api-nilai
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: image
+      - name: Muat image
+        run: podman load -i image.tar
+      - name: Login Docker Hub
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USER }}
+        run: echo "$DOCKERHUB_TOKEN" | podman login docker.io -u "$DOCKERHUB_USER" --password-stdin
+      - name: Tag dan push
+        run: |
+          podman tag $LOCAL_IMAGE $REMOTE_IMAGE:${{ github.sha }}
+          podman tag $LOCAL_IMAGE $REMOTE_IMAGE:latest
+          podman push $REMOTE_IMAGE:${{ github.sha }}
+          podman push $REMOTE_IMAGE:latest
