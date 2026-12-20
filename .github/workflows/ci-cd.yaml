@@ -30,12 +30,12 @@ jobs:
         with:
           python-version: "3.12"
       - name: Unit test
-        working-directory: apinilai
+        working-directory: .
         run: |
           pip install -r requirements-dev.txt
           pytest
       - name: Build image
-        working-directory: apinilai
+        working-directory: .
         run: podman build --build-arg APP_VERSION=${{ github.sha }} --build-arg GIT_COMMIT=${{ github.sha }} -t $LOCAL_IMAGE .
       - name: Smoke test
         run: |
